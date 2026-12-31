@@ -19,6 +19,8 @@
   let roomLimit = maxRoomLimit;
   let isRoomOwner = false;
   let roomJoinedAt = 0;
+  let roomStarted = false;
+  let roomStartedAt = 0;
   let ridingWith = "";
   let statusText = "Create a room or enter an invite code.";
   let statusColor = "#cfe0f5";
@@ -150,10 +152,45 @@
       name: playerName.slice(0, 20),
       roomLimit,
       isRoomOwner,
-      joinedAt: roomJoinedAt
+      joinedAt: roomJoinedAt,
+      roomStarted,
+      roomStartedAt
     }).then(result => {
       if (result !== "ok") throw new Error(`Could not update room presence (${result}).`);
     });
+  }
+
+  function startRoomGame() {
+    if (!channel || !roomCode) {
+      setStatus("Create or join a room before starting.", "#ffb888");
+      return;
+    }
+    if (!isRoomOwner) {
+      setStatus("Waiting for the room host to start the game.", "#cfe0f5");
+      return;
+    }
+    roomStarted = true;
+    roomStartedAt = Date.now();
+    trackPresence().catch(error => console.warn("[PatnaCity multiplayer] Could not share room start:", error));
+    channel.send({
+      type: "broadcast",
+      event: "room-start",
+      payload: { startedAt: roomStartedAt, place: window.BB_QS?.place || "golghar" }
+    }).catch(error => console.warn("[PatnaCity multiplayer] Could not send room start:", error));
+    enterStartedGame(window.BB_QS?.place || "golghar");
+  }
+
+  function enterStartedGame(place) {
+    roomStarted = true;
+    setStatus("Starting game…", "#8ff0bb");
+    panel.open = false;
+    const quickstart = window.BB_QS;
+    if (quickstart) {
+      if (!quickstart.want) quickstart.want = { place: typeof place === "string" ? place : quickstart.place };
+      if (typeof quickstart.reveal === "function" && quickstart.cover === false) quickstart.reveal();
+    } else {
+      if (window.BB) window.BB.mode = "play";
+    }
   }
 
   function isWithinRoomCapacity(presence, ids) {
@@ -191,6 +228,10 @@
       statusColor = "#cfe0f5";
       renderPanel();
       return;
+    }
+    const hostConfig = presenceMembers.find(member => member.isRoomOwner && member.roomStarted);
+    if (hostConfig?.roomStarted && !roomStarted) {
+      enterStartedGame(window.BB_QS?.place || "golghar");
     }
     if (!isWithinRoomCapacity(presence, ids)) {
       const fullRoomLimit = roomLimit;
@@ -254,6 +295,8 @@
     roomLimit = maxRoomLimit;
     isRoomOwner = false;
     roomJoinedAt = 0;
+    roomStarted = false;
+    roomStartedAt = 0;
     if (BB.Crowd && oldPedTarget) BB.Crowd.pedTarget = oldPedTarget;
     if (BB.Traffic) BB.Traffic.friendVehicles = 0;
     const oldChannel = channel;
@@ -276,6 +319,8 @@
     isRoomOwner = options.isRoomOwner === true && validRoomLimit(options.maxPlayers);
     roomLimit = isRoomOwner ? options.maxPlayers : maxRoomLimit;
     roomJoinedAt = Date.now();
+    roomStarted = false;
+    roomStartedAt = 0;
     roomCode = code;
     setInviteHash(code);
     setStatus("Connecting to room…");
@@ -292,6 +337,11 @@
       channel = nextChannel;
       nextChannel
         .on("broadcast", { event: "player-state" }, ({ payload }) => receiveState(payload))
+        .on("broadcast", { event: "room-start" }, ({ payload }) => {
+          roomStarted = true;
+          roomStartedAt = Number(payload?.startedAt) || Date.now();
+          enterStartedGame(payload?.place);
+        })
         .on("presence", { event: "sync" }, syncRoster)
         .on("presence", { event: "join" }, syncRoster)
         .on("presence", { event: "leave" }, syncRoster);
@@ -428,6 +478,11 @@
     }
 
     const footer = element("div", "fr-row", undefined);
+    if (isRoomOwner) {
+      button(footer, roomStarted ? "Started" : "Start game", startRoomGame, true).disabled = roomStarted;
+    } else {
+      button(footer, roomStarted ? "Game starting…" : "Waiting for host", roomStarted ? () => panel.open = false : () => setStatus("Only the room host can start the game.", "#cfe0f5"), true);
+    }
     button(footer, "Back to game", () => { panel.open = false; });
     button(footer, "Leave room", () => leaveRoom());
     element("div", "fr-note", "Invite codes are private links. Anyone with the code can join.");
