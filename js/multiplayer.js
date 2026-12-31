@@ -2,7 +2,7 @@
   "use strict";
 
   const config = window.PATNACITY_SUPABASE_CONFIG;
-  const roomLimit = 8;
+  const maxRoomLimit = 8;
   const passengerLimit = 4;
   const roomAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const colors = ["#ff846c", "#78e2ff", "#ffda58", "#6bf3ac", "#e3a1ff", "#ff99cd", "#aebcff", "#ffb560"];
@@ -16,6 +16,9 @@
   let supabase;
   let channel;
   let roomCode = "";
+  let roomLimit = maxRoomLimit;
+  let isRoomOwner = false;
+  let roomJoinedAt = 0;
   let ridingWith = "";
   let statusText = "Create a room or enter an invite code.";
   let statusColor = "#cfe0f5";
@@ -42,11 +45,12 @@
     #friends p { margin:0; color:${statusColor}; }
     #friends .fr-row { display:flex; align-items:center; gap:8px; }
     #friends .fr-row > * { flex:1; min-width:0; }
-    #friends button,#friends input { box-sizing:border-box; min-height:40px; padding:8px 10px; border:0; border-radius:9px; font:600 14px system-ui; }
+    #friends button,#friends input,#friends select { box-sizing:border-box; min-height:40px; padding:8px 10px; border:0; border-radius:9px; font:600 14px system-ui; }
     #friends button { background:#29496f; color:#fff; cursor:pointer; }
     #friends button.fr-primary { background:linear-gradient(110deg,#ffb700,#f58a17); color:#271900; font-weight:800; }
     #friends button:disabled { opacity:.48; cursor:not-allowed; }
-    #friends input { width:100%; background:#081522; color:#fff; border:1px solid #385777; text-transform:uppercase; }
+    #friends input,#friends select { width:100%; background:#081522; color:#fff; border:1px solid #385777; }
+    #friends input { text-transform:uppercase; }
     #friends .fr-code { font:800 20px/1.2 ui-monospace,monospace; letter-spacing:.14em; color:#ffe08a; text-align:center; }
     #friends .fr-note { color:#9fb6d4; font-size:12px; }
     #friends .fr-player { display:flex; gap:8px; align-items:center; }
@@ -136,17 +140,62 @@
       });
   }
 
-  function presenceIds() {
-    if (!channel) return [];
-    return Object.keys(channel.presenceState()).sort();
+  function validRoomLimit(value) {
+    return Number.isInteger(value) && value >= 1 && value <= maxRoomLimit;
+  }
+
+  function trackPresence() {
+    return channel.track({
+      id: playerId,
+      name: playerName.slice(0, 20),
+      roomLimit,
+      isRoomOwner,
+      joinedAt: roomJoinedAt
+    }).then(result => {
+      if (result !== "ok") throw new Error(`Could not update room presence (${result}).`);
+    });
+  }
+
+  function isWithinRoomCapacity(presence, ids) {
+    if (ids.length <= roomLimit) return true;
+    const occupants = ids.map(id => {
+      const entries = presence[id] || [];
+      const joinedAt = entries.reduce((earliest, entry) =>
+        Number.isFinite(entry.joinedAt) ? Math.min(earliest, entry.joinedAt) : earliest, Infinity);
+      return {
+        id,
+        owner: entries.some(entry => entry.isRoomOwner === true),
+        joinedAt: Number.isFinite(joinedAt) ? joinedAt : 0
+      };
+    });
+    occupants.sort((a, b) =>
+      Number(b.owner) - Number(a.owner) ||
+      a.joinedAt - b.joinedAt ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return occupants.slice(0, roomLimit).some(occupant => occupant.id === playerId);
   }
 
   function syncRoster() {
     if (!channel) return;
-    const ids = presenceIds();
-    if (ids.length > roomLimit) {
+    const presence = channel.presenceState();
+    const ids = Object.keys(presence).sort();
+    const presenceMembers = Object.values(presence).flat();
+    const roomConfig = presenceMembers.find(member => member.isRoomOwner && validRoomLimit(member.roomLimit)) ||
+      presenceMembers.find(member => validRoomLimit(member.roomLimit));
+    if (roomConfig && roomConfig.roomLimit !== roomLimit) {
+      roomLimit = roomConfig.roomLimit;
+      trackPresence().catch(error => console.warn("[PatnaCity multiplayer] Could not sync room capacity:", error));
+    }
+    if (!ids.includes(playerId)) {
+      statusText = "Connecting to room…";
+      statusColor = "#cfe0f5";
+      renderPanel();
+      return;
+    }
+    if (!isWithinRoomCapacity(presence, ids)) {
+      const fullRoomLimit = roomLimit;
       leaveRoom().then(
-        () => setStatus("Room is full. A room can have up to 8 players.", "#ff9b87"),
+        () => setStatus(`Room is full. Limit: ${fullRoomLimit} ${fullRoomLimit === 1 ? "player" : "players"}.`, "#ff9b87"),
         error => {
           console.warn("[PatnaCity multiplayer] Could not leave a full room:", error);
           setStatus("Room is full, but disconnecting failed. Reload the game.", "#ff9b87");
@@ -161,7 +210,7 @@
       if (!members.has(id)) peers.delete(id);
     }
     if (ridingWith && !members.has(ridingWith)) exitRide();
-    statusText = `Connected · ${ids.length}/${roomLimit} players`;
+    statusText = `Connected · ${ids.length} joined · max ${roomLimit}`;
     statusColor = "#8ff0bb";
     renderPanel();
   }
@@ -200,8 +249,11 @@
     roomCode = "";
     members.clear();
     peers.clear();
-    for (const visual of visuals.values()) releaseVisual(visual);
+    for (const visual of visuals.values()) disposeVisual(visual);
     visuals.clear();
+    roomLimit = maxRoomLimit;
+    isRoomOwner = false;
+    roomJoinedAt = 0;
     if (BB.Crowd && oldPedTarget) BB.Crowd.pedTarget = oldPedTarget;
     if (BB.Traffic) BB.Traffic.friendVehicles = 0;
     const oldChannel = channel;
@@ -213,7 +265,7 @@
     renderPanel();
   }
 
-  async function connectRoom(code) {
+  async function connectRoom(code, options = {}) {
     code = cleanCode(code);
     if (!/^[A-HJ-NP-Z2-9]{8}$/.test(code)) {
       setStatus("Enter the 8-character invite code.", "#ffb888");
@@ -221,6 +273,9 @@
     }
     await leaveRoom();
     const attempt = ++connectionGeneration;
+    isRoomOwner = options.isRoomOwner === true && validRoomLimit(options.maxPlayers);
+    roomLimit = isRoomOwner ? options.maxPlayers : maxRoomLimit;
+    roomJoinedAt = Date.now();
     roomCode = code;
     setInviteHash(code);
     setStatus("Connecting to room…");
@@ -260,8 +315,7 @@
           }
           if (status === "SUBSCRIBED" && !settled) {
             try {
-              const tracked = await nextChannel.track({ id: playerId, name: playerName.slice(0, 20) });
-              if (tracked !== "ok") throw new Error(`Could not join room presence (${tracked}).`);
+              await trackPresence();
               settled = true;
               clearTimeout(timeout);
               resolve();
@@ -279,14 +333,7 @@
       });
 
       if (attempt !== connectionGeneration) return;
-      const count = presenceIds().length;
-      if (count > roomLimit) {
-        await leaveRoom();
-        setStatus("Room is full. A room can have up to 8 players.", "#ff9b87");
-        return;
-      }
       panel.open = true;
-      setStatus(`Connected · ${count}/${roomLimit} players`, "#8ff0bb");
       syncRoster();
     } catch (error) {
       if (attempt !== connectionGeneration) return;
@@ -319,10 +366,23 @@
       input.addEventListener("keydown", event => {
         if (event.key === "Enter") connectRoom(input.value);
       });
+      const limitLabel = element("label", "fr-note", "Maximum players in this room");
+      limitLabel.htmlFor = "friends-room-limit";
+      const limitSelect = element("select", "", undefined);
+      limitSelect.id = "friends-room-limit";
+      for (let count = 1; count <= maxRoomLimit; count++) {
+        const option = document.createElement("option");
+        option.value = String(count);
+        option.textContent = `${count} ${count === 1 ? "player" : "players"}`;
+        limitSelect.append(option);
+      }
       const row = element("div", "fr-row", undefined);
-      button(row, "Create room", () => connectRoom(createRoomCode()), true);
+      button(row, "Create room", () => connectRoom(createRoomCode(), {
+        isRoomOwner: true,
+        maxPlayers: Number(limitSelect.value)
+      }), true);
       button(row, "Join with code", () => connectRoom(input.value));
-      element("div", "fr-note", "Rooms support up to 8 players. A car can carry one driver and 4 passengers.");
+      element("div", "fr-note", "You can play with just 1 player. The room opens right away; this is its maximum, not a start requirement. A car carries one driver and up to 4 passengers.");
       return;
     }
 
@@ -344,7 +404,7 @@
     });
 
     const ids = [...members].sort();
-    element("h3", "", `Players · ${ids.length}/${roomLimit}`);
+    element("h3", "", `Players · ${ids.length} joined (max ${roomLimit})`);
     let remoteIndex = 0;
     for (const id of ids) {
       const own = id === playerId;
