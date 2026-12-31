@@ -4,6 +4,9 @@
   const config = window.PATNACITY_SUPABASE_CONFIG;
   const maxRoomLimit = 8;
   const passengerLimit = 4;
+  const bikePassengerLimit = 1;
+  const maxChatMessages = 40;
+  const maxChatLength = 280;
   const roomAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const colors = ["#ff846c", "#78e2ff", "#ffda58", "#6bf3ac", "#e3a1ff", "#ff99cd", "#aebcff", "#ffb560"];
   const roomFromHash = decodeURIComponent(location.hash.slice(1)).toUpperCase();
@@ -13,6 +16,10 @@
   const peers = new Map();
   const members = new Set();
   const visuals = new Map();
+  const voiceEnabledMembers = new Set();
+  const voiceConnections = new Map();
+  const chatMessages = [];
+  const memberNames = new Map();
   let supabase;
   let channel;
   let roomCode = "";
@@ -22,6 +29,12 @@
   let roomStarted = false;
   let roomStartedAt = 0;
   let ridingWith = "";
+  let localVoiceStream = null;
+  let voiceEnabled = false;
+  let voiceRequestPending = false;
+  let chatDraft = "";
+  let chatSending = false;
+  let unreadMessages = 0;
   let statusText = "Create a room or enter an invite code.";
   let statusColor = "#cfe0f5";
   let lastVehicleType;
@@ -59,6 +72,12 @@
     #friends .fr-dot { width:11px;height:11px;border-radius:50%;flex:none; }
     #friends .fr-player span { flex:1; }
     #friends .fr-player button { min-height:32px;padding:5px 8px;font-size:12px; }
+    #friends .fr-chat { display:grid;gap:6px;max-height:180px;overflow:auto;padding:8px;background:#081522;border:1px solid #29496f;border-radius:9px; }
+    #friends .fr-chat-message { overflow-wrap:anywhere;color:#eaf2ff; }
+    #friends .fr-chat-message b { color:#ffd28b; }
+    #friends .fr-chat-empty { color:#9fb6d4;font-size:12px; }
+    #friends .fr-chat-input { text-transform:none!important; }
+    #friends .fr-voice-note { color:#9fb6d4;font-size:12px; }
     #patnacity-friends-toggle { position:fixed;z-index:9998;left:50%;bottom:12px;transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:24px;background:#e8541e;color:#fff;font:800 14px system-ui;cursor:pointer;display:none; }
     #qs.pc-menu > #qs-friends { display:none!important; }
   `;
@@ -154,7 +173,8 @@
       isRoomOwner,
       joinedAt: roomJoinedAt,
       roomStarted,
-      roomStartedAt
+      roomStartedAt,
+      voiceEnabled
     }).then(result => {
       if (result !== "ok") throw new Error(`Could not update room presence (${result}).`);
     });
@@ -191,6 +211,260 @@
     } else {
       if (window.BB) window.BB.mode = "play";
     }
+  }
+
+  function broadcastRoomEvent(event, payload) {
+    if (!channel) return Promise.reject(new Error("You are not connected to a room."));
+    return channel.send({ type: "broadcast", event, payload }).then(result => {
+      if (result !== "ok") throw new Error(`Could not send ${event} (${result}).`);
+    });
+  }
+
+  function updateFriendsToggle() {
+    toggle.textContent = unreadMessages ? `👥 Friends · ${unreadMessages} new` : "👥 Friends & Chat";
+  }
+
+  function closeVoicePeer(peerId) {
+    const connection = voiceConnections.get(peerId);
+    if (!connection) return;
+    voiceConnections.delete(peerId);
+    connection.pc.close();
+    if (connection.audio) {
+      connection.audio.pause();
+      connection.audio.srcObject = null;
+      connection.audio.remove();
+    }
+  }
+
+  function closeVoiceConnections() {
+    for (const peerId of [...voiceConnections.keys()]) closeVoicePeer(peerId);
+  }
+
+  function sendVoiceSignal(peerId, signal) {
+    return broadcastRoomEvent("voice-signal", {
+      from: playerId,
+      to: peerId,
+      ...signal
+    });
+  }
+
+  async function createVoiceOffer(peerId, connection) {
+    if (playerId > peerId || connection.offerStarted || connection.pc.signalingState !== "stable") return;
+    connection.offerStarted = true;
+    try {
+      const offer = await connection.pc.createOffer();
+      await connection.pc.setLocalDescription(offer);
+      await sendVoiceSignal(peerId, { description: connection.pc.localDescription.toJSON() });
+    } catch (error) {
+      connection.offerStarted = false;
+      throw error;
+    }
+  }
+
+  function startVoicePeer(peerId) {
+    if (!voiceEnabled || !localVoiceStream || !voiceEnabledMembers.has(peerId) || voiceConnections.has(peerId)) return;
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+    });
+    const connection = { pc, audio: null, pendingCandidates: [], offerStarted: false };
+    voiceConnections.set(peerId, connection);
+    localVoiceStream.getAudioTracks().forEach(track => pc.addTrack(track, localVoiceStream));
+    pc.onicecandidate = event => {
+      if (!event.candidate) return;
+      sendVoiceSignal(peerId, { candidate: event.candidate.toJSON() }).catch(error =>
+        console.warn("[PatnaCity multiplayer] Could not send voice candidate:", error));
+    };
+    pc.ontrack = event => {
+      if (!event.streams[0]) return;
+      if (!connection.audio) {
+        connection.audio = document.createElement("audio");
+        connection.audio.autoplay = true;
+        connection.audio.playsInline = true;
+        connection.audio.style.display = "none";
+        document.body.append(connection.audio);
+      }
+      connection.audio.srcObject = event.streams[0];
+      connection.audio.play().catch(error =>
+        console.warn("[PatnaCity multiplayer] Could not play friend audio:", error));
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "failed") {
+        closeVoicePeer(peerId);
+        setStatus("Voice connection failed. Check both players’ network connections.", "#ff9b87");
+      }
+    };
+    if (playerId < peerId) {
+      createVoiceOffer(peerId, connection).catch(error => {
+        console.error("[PatnaCity multiplayer] Could not start voice connection:", error);
+        setStatus("Could not start voice chat. Try turning voice off and on again.", "#ff9b87");
+      });
+    }
+  }
+
+  function syncVoiceConnections() {
+    if (!voiceEnabled || !localVoiceStream) {
+      closeVoiceConnections();
+      return;
+    }
+    for (const peerId of [...voiceConnections.keys()]) {
+      if (!members.has(peerId) || !voiceEnabledMembers.has(peerId)) closeVoicePeer(peerId);
+    }
+    for (const peerId of members) {
+      if (peerId !== playerId) startVoicePeer(peerId);
+    }
+  }
+
+  async function receiveVoiceSignal(payload) {
+    if (!payload || payload.to !== playerId || payload.from === playerId ||
+        !members.has(payload.from) || !voiceEnabled || !localVoiceStream) return;
+    if (!voiceEnabledMembers.has(payload.from)) return;
+    let connection = voiceConnections.get(payload.from);
+    if (!connection) {
+      startVoicePeer(payload.from);
+      connection = voiceConnections.get(payload.from);
+    }
+    if (!connection) return;
+    const { pc } = connection;
+    if (payload.description?.type === "offer") {
+      if (payload.from > playerId) return;
+      await pc.setRemoteDescription(payload.description);
+      for (const candidate of connection.pendingCandidates.splice(0)) await pc.addIceCandidate(candidate);
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await sendVoiceSignal(payload.from, { description: pc.localDescription.toJSON() });
+    } else if (payload.description?.type === "answer") {
+      if (payload.from < playerId) return;
+      await pc.setRemoteDescription(payload.description);
+      for (const candidate of connection.pendingCandidates.splice(0)) await pc.addIceCandidate(candidate);
+    } else if (payload.candidate) {
+      if (pc.remoteDescription) await pc.addIceCandidate(payload.candidate);
+      else connection.pendingCandidates.push(payload.candidate);
+    }
+  }
+
+  async function toggleVoice() {
+    if (voiceRequestPending) return;
+    if (!channel || !roomCode) {
+      setStatus("Join a room before turning on voice chat.", "#ffb888");
+      return;
+    }
+    const attempt = connectionGeneration;
+    if (voiceEnabled) {
+      voiceRequestPending = true;
+      voiceEnabled = false;
+      closeVoiceConnections();
+      localVoiceStream?.getTracks().forEach(track => track.stop());
+      localVoiceStream = null;
+      try {
+        await trackPresence();
+        await broadcastRoomEvent("voice-state", { id: playerId, enabled: false });
+        if (attempt === connectionGeneration) setStatus("Microphone muted.", "#cfe0f5");
+      } catch (error) {
+        console.error("[PatnaCity multiplayer] Could not update voice status:", error);
+        if (attempt === connectionGeneration) {
+          setStatus("Microphone is off, but room status could not sync. Rejoin the room.", "#ff9b87");
+        }
+      } finally {
+        if (attempt === connectionGeneration) {
+          voiceRequestPending = false;
+          renderPanel();
+        }
+      }
+      return;
+    }
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
+      setStatus("Voice chat needs HTTPS, microphone permission, and a WebRTC-capable browser.", "#ff9b87");
+      return;
+    }
+    voiceRequestPending = true;
+    let requestedStream = null;
+    try {
+      requestedStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false
+      });
+      if (attempt !== connectionGeneration || !channel) {
+        requestedStream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      localVoiceStream = requestedStream;
+      voiceEnabled = true;
+      await trackPresence();
+      await broadcastRoomEvent("voice-state", { id: playerId, enabled: true });
+      syncVoiceConnections();
+      setStatus("Microphone on. Your friend can turn on voice chat too.", "#8ff0bb");
+    } catch (error) {
+      if (attempt !== connectionGeneration) {
+        requestedStream?.getTracks().forEach(track => track.stop());
+        return;
+      }
+      voiceEnabled = false;
+      requestedStream?.getTracks().forEach(track => track.stop());
+      localVoiceStream = null;
+      closeVoiceConnections();
+      console.error("[PatnaCity multiplayer] Could not enable voice chat:", error);
+      if (channel) {
+        try {
+          await trackPresence();
+        } catch (rollbackError) {
+          console.error("[PatnaCity multiplayer] Could not reset voice presence:", rollbackError);
+        }
+      }
+      setStatus(error.message || "Could not access the microphone.", "#ff9b87");
+    } finally {
+      if (attempt === connectionGeneration) {
+        voiceRequestPending = false;
+        renderPanel();
+      }
+    }
+  }
+
+  function addChatMessage(id, text, timestamp = Date.now()) {
+    const name = memberNames.get(id) || (id === playerId ? playerName : "Friend");
+    chatMessages.push({ id, name, text: text.slice(0, maxChatLength), timestamp });
+    if (chatMessages.length > maxChatMessages) chatMessages.shift();
+  }
+
+  function receiveChat(payload) {
+    if (!payload || payload.id === playerId || !members.has(payload.id) ||
+        typeof payload.text !== "string" || !payload.text.trim()) return;
+    const timestamp = Number(payload.timestamp);
+    addChatMessage(
+      payload.id,
+      payload.text.trim(),
+      Number.isFinite(timestamp) && Math.abs(timestamp) <= 8.64e15 ? timestamp : Date.now()
+    );
+    if (!panel.open) unreadMessages++;
+    renderPanel();
+    updateFriendsToggle();
+  }
+
+  function sendChat() {
+    const text = chatDraft.trim().slice(0, maxChatLength);
+    if (!channel || !text || chatSending) return;
+    const attempt = connectionGeneration;
+    const timestamp = Date.now();
+    chatSending = true;
+    chatDraft = "";
+    renderPanel();
+    const input = content.querySelector("#friends-chat-input");
+    input?.focus();
+    broadcastRoomEvent("chat-message", { id: playerId, text, timestamp }).then(() => {
+      if (attempt !== connectionGeneration) return;
+      addChatMessage(playerId, text, timestamp);
+      renderPanel();
+    }).catch(error => {
+      console.error("[PatnaCity multiplayer] Could not send chat message:", error);
+      if (attempt === connectionGeneration) {
+        if (!chatDraft) chatDraft = text;
+        setStatus("Chat message could not be sent. Check the room connection.", "#ff9b87");
+      }
+    }).finally(() => {
+      if (attempt === connectionGeneration) {
+        chatSending = false;
+        renderPanel();
+      }
+    });
   }
 
   function isWithinRoomCapacity(presence, ids) {
@@ -247,10 +521,19 @@
 
     members.clear();
     ids.forEach(id => members.add(id));
+    memberNames.clear();
+    voiceEnabledMembers.clear();
+    presenceMembers.forEach(member => {
+      if (typeof member.id === "string" && members.has(member.id)) {
+        if (typeof member.name === "string") memberNames.set(member.id, member.name.slice(0, 20));
+        if (member.voiceEnabled === true) voiceEnabledMembers.add(member.id);
+      }
+    });
     for (const id of peers.keys()) {
       if (!members.has(id)) peers.delete(id);
     }
     if (ridingWith && !members.has(ridingWith)) exitRide();
+    syncVoiceConnections();
     statusText = `Connected · ${ids.length} joined · max ${roomLimit}`;
     statusColor = "#8ff0bb";
     renderPanel();
@@ -289,6 +572,17 @@
     localState = null;
     roomCode = "";
     members.clear();
+    voiceEnabledMembers.clear();
+    memberNames.clear();
+    chatMessages.length = 0;
+    unreadMessages = 0;
+    chatDraft = "";
+    chatSending = false;
+    voiceEnabled = false;
+    voiceRequestPending = false;
+    localVoiceStream?.getTracks().forEach(track => track.stop());
+    localVoiceStream = null;
+    closeVoiceConnections();
     peers.clear();
     for (const visual of visuals.values()) disposeVisual(visual);
     visuals.clear();
@@ -305,6 +599,7 @@
     setInviteHash("");
     statusText = "Create a room or enter an invite code.";
     statusColor = "#cfe0f5";
+    updateFriendsToggle();
     renderPanel();
   }
 
@@ -337,6 +632,23 @@
       channel = nextChannel;
       nextChannel
         .on("broadcast", { event: "player-state" }, ({ payload }) => receiveState(payload))
+        .on("broadcast", { event: "chat-message" }, ({ payload }) => receiveChat(payload))
+        .on("broadcast", { event: "voice-state" }, ({ payload }) => {
+          if (!payload || payload.id === playerId || !members.has(payload.id)) return;
+          if (payload.enabled === true) voiceEnabledMembers.add(payload.id);
+          else {
+            voiceEnabledMembers.delete(payload.id);
+            closeVoicePeer(payload.id);
+          }
+          syncVoiceConnections();
+          renderPanel();
+        })
+        .on("broadcast", { event: "voice-signal" }, ({ payload }) => {
+          receiveVoiceSignal(payload).catch(error => {
+            console.error("[PatnaCity multiplayer] Voice signaling failed:", error);
+            setStatus("Voice chat could not connect. Check microphone permission and network.", "#ff9b87");
+          });
+        })
         .on("broadcast", { event: "room-start" }, ({ payload }) => {
           roomStarted = true;
           roomStartedAt = Number(payload?.startedAt) || Date.now();
@@ -399,6 +711,9 @@
 
   function renderPanel() {
     if (!content) return;
+    const activeChatInput = content.querySelector("#friends-chat-input");
+    const restoreChatFocus = document.activeElement === activeChatInput;
+    const chatSelection = restoreChatFocus ? [activeChatInput.selectionStart, activeChatInput.selectionEnd] : null;
     content.replaceChildren();
     element("p", "", statusText).style.color = statusColor;
 
@@ -424,6 +739,7 @@
         const option = document.createElement("option");
         option.value = String(count);
         option.textContent = `${count} ${count === 1 ? "player" : "players"}`;
+        option.selected = count === 2;
         limitSelect.append(option);
       }
       const row = element("div", "fr-row", undefined);
@@ -432,7 +748,7 @@
         maxPlayers: Number(limitSelect.value)
       }), true);
       button(row, "Join with code", () => connectRoom(input.value));
-      element("div", "fr-note", "You can play with just 1 player. The room opens right away; this is its maximum, not a start requirement. A car carries one driver and up to 4 passengers.");
+      element("div", "fr-note", "You can play with just 1 player. A car carries up to 4 passengers; a bike or scooter carries 1.");
       return;
     }
 
@@ -465,17 +781,54 @@
       dot.style.background = colors[slot % colors.length];
       const label = own ? `${playerName} (you)` : `Friend ${slot}`;
       const stateLabel = peer?.rideWith ? " · passenger" : peer?.vehicleType ? " · driving" : "";
-      element("span", "", `${label}${stateLabel}`, row);
+      const voiceLabel = !own && voiceEnabledMembers.has(id) ? " · mic on" : "";
+      element("span", "", `${label}${stateLabel}${voiceLabel}`, row);
 
-      if (!own && peer?.vehicleType && !ridingWith && !BB.player?.veh && canBoard(id)) {
-        const riders = riderIds(id).length;
-        if (riders < passengerLimit) {
-          button(row, "Ride", () => startRide(id));
+      if (!own && peer?.vehicleType && !ridingWith && !BB.player?.veh) {
+        if (riderIds(id).length < passengerLimitFor(peer.vehicleType)) {
+          button(row, `Ride ${vehicleLabel(peer.vehicleType)}`, () => startRide(id));
         }
       } else if (own && ridingWith) {
-        button(row, "Exit car", exitRide);
+        button(row, "Exit ride", exitRide);
       }
     }
+
+    element("h3", "", "Room chat");
+    const chatBox = element("div", "fr-chat");
+    chatBox.id = "friends-chat-log";
+    chatBox.setAttribute("role", "log");
+    chatBox.setAttribute("aria-live", "polite");
+    if (chatMessages.length) {
+      for (const message of chatMessages) {
+        const line = element("div", "fr-chat-message", undefined, chatBox);
+        const sender = element("b", "", `${message.name}: `, line);
+        sender.title = new Date(message.timestamp).toLocaleTimeString();
+        element("span", "", message.text, line);
+      }
+      chatBox.scrollTop = chatBox.scrollHeight;
+    } else {
+      element("div", "fr-chat-empty", "Send a message to everyone in the room.", chatBox);
+    }
+    const chatRow = element("div", "fr-row");
+    const chatInput = element("input", "fr-chat-input", undefined, chatRow);
+    chatInput.id = "friends-chat-input";
+    chatInput.maxLength = maxChatLength;
+    chatInput.autocomplete = "off";
+    chatInput.placeholder = "Type a message…";
+    chatInput.value = chatDraft;
+    chatInput.addEventListener("input", () => { chatDraft = chatInput.value; });
+    chatInput.addEventListener("keydown", event => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        sendChat();
+      }
+    });
+    button(chatRow, chatSending ? "Sending…" : "Send", sendChat, true).disabled = chatSending;
+
+    const voiceRow = element("div", "fr-row");
+    button(voiceRow, voiceEnabled ? "Mute microphone" : voiceRequestPending ? "Updating voice…" : "Enable voice", toggleVoice, true)
+      .disabled = voiceRequestPending;
+    element("div", "fr-voice-note", "Voice chat: both players enable their mic. HTTPS and microphone permission are required.");
 
     const footer = element("div", "fr-row", undefined);
     if (isRoomOwner) {
@@ -486,6 +839,11 @@
     button(footer, "Back to game", () => { panel.open = false; });
     button(footer, "Leave room", () => leaveRoom());
     element("div", "fr-note", "Invite codes are private links. Anyone with the code can join.");
+    if (restoreChatFocus) {
+      const nextInput = content.querySelector("#friends-chat-input");
+      nextInput?.focus();
+      if (chatSelection) nextInput?.setSelectionRange(...chatSelection);
+    }
   }
 
   function canBoard(id) {
@@ -503,8 +861,22 @@
     return [...new Set(ids)].sort();
   }
 
-  function seatPosition(driver, seatIndex) {
-    const seat = [
+  function isTwoWheeler(type) {
+    return /bike|cycle|cruiser|scooter|moped|motorcycle/i.test(type || "");
+  }
+
+  function passengerLimitFor(type) {
+    return isTwoWheeler(type) ? bikePassengerLimit : passengerLimit;
+  }
+
+  function vehicleLabel(type) {
+    if (/scooter/i.test(type || "")) return "scooter";
+    if (isTwoWheeler(type)) return "bike";
+    return "car";
+  }
+
+  function seatPosition(driver, vehicleType, seatIndex) {
+    const seat = isTwoWheeler(vehicleType) ? { forward: -0.56, side: 0 } : [
       { forward: 0.15, side: 0.52 },
       { forward: -0.48, side: -0.48 },
       { forward: -0.48, side: 0.48 },
@@ -527,8 +899,8 @@
       return;
     }
     const occupied = riderIds(driverId).length;
-    if (occupied >= passengerLimit) {
-      setStatus("That car already has 4 passengers.", "#ffb888");
+    if (occupied >= passengerLimitFor(driver.vehicleType)) {
+      setStatus(`That ${vehicleLabel(driver.vehicleType)} already has all its passenger seats filled.`, "#ffb888");
       return;
     }
     ridingWith = driverId;
@@ -542,7 +914,7 @@
     const driver = peers.get(ridingWith);
     if (driver) {
       const seat = riderIds(ridingWith).indexOf(playerId);
-      const position = seatPosition(driver, Math.max(0, seat));
+      const position = seatPosition(driver, driver.vehicleType, Math.max(0, seat));
       const heading = position.heading;
       const scale = BB.U || 1;
       const player = BB.player;
@@ -572,7 +944,7 @@
       return;
     }
     const riders = riderIds(ridingWith);
-    const position = seatPosition(driver, Math.max(0, riders.indexOf(playerId)));
+    const position = seatPosition(driver, driver.vehicleType, Math.max(0, riders.indexOf(playerId)));
     player.x = position.x;
     player.y = position.y;
     player.h = position.h;
@@ -615,7 +987,7 @@
     if (!driver?.vehicleType) return state;
     const riders = riderIds(state.rideWith);
     const index = Math.max(0, riders.indexOf(state.id));
-    const position = seatPosition(driver, index);
+    const position = seatPosition(driver, driver.vehicleType, index);
     return { ...state, x: position.x, y: position.y, h: position.h, heading: position.heading, vehicleType: null };
   }
 
@@ -739,10 +1111,12 @@
       model.position.set(state.x, state.y, state.z);
       model.rotation.y = state.a;
       if (visual.man && BB.People3D?.animate) {
+        const passenger = Boolean(raw.rideWith);
         BB.People3D.animate(visual.man, BB.time, {
-          moving: speed > 0.3 * BB.U,
-          speed,
-          running: speed > 2.8 * BB.U
+          moving: !passenger && speed > 0.3 * BB.U,
+          speed: passenger ? 0 : speed,
+          running: !passenger && speed > 2.8 * BB.U,
+          sit: passenger
         });
       }
       if (model.position.x !== x || model.position.z !== z) {
@@ -765,16 +1139,24 @@
   function openFriends() {
     panel.style.display = "";
     panel.open = true;
+    unreadMessages = 0;
+    updateFriendsToggle();
     renderPanel();
   }
 
   const toggle = document.createElement("button");
   toggle.id = "patnacity-friends-toggle";
   toggle.type = "button";
-  toggle.textContent = "👥 Friends";
+  toggle.textContent = "👥 Friends & Chat";
   toggle.addEventListener("pointerdown", event => event.stopPropagation());
   toggle.addEventListener("click", openFriends);
   document.body.append(toggle);
+  panel.addEventListener("toggle", () => {
+    if (panel.open) {
+      unreadMessages = 0;
+      updateFriendsToggle();
+    }
+  });
 
   for (const eventName of ["pointerdown", "touchstart", "click", "keydown"]) {
     panel.addEventListener(eventName, event => event.stopPropagation());
@@ -783,12 +1165,15 @@
   window.addEventListener("keyup", onMovementKey, true);
   window.addEventListener("pagehide", () => {
     cancelAnimationFrame(frameId);
+    localVoiceStream?.getTracks().forEach(track => track.stop());
+    closeVoiceConnections();
     if (channel && supabase) supabase.removeChannel(channel);
   });
 
   window.BB_WANT_FRIENDS && openFriends();
   window.BB_WANT_FRIENDS = false;
   window.BB.Friends = { open: openFriends };
+  updateFriendsToggle();
   renderPanel();
   renderPeers();
   sendTimer = setInterval(publishState, 100);
