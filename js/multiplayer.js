@@ -225,6 +225,7 @@
     const centerY = height / 2;
     context.save();
     context.font = "bold 13px system-ui";
+    context.textAlign = "left";
     context.textBaseline = "middle";
     ids.forEach((id, index) => {
       const state = peers.get(id);
