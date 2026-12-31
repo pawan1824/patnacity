@@ -29,6 +29,7 @@
   let roomStarted = false;
   let roomStartedAt = 0;
   let ridingWith = "";
+  let trackedFriendId = "";
   let localVoiceStream = null;
   let voiceEnabled = false;
   let voiceRequestPending = false;
@@ -72,6 +73,7 @@
     #friends .fr-dot { width:11px;height:11px;border-radius:50%;flex:none; }
     #friends .fr-player span { flex:1; }
     #friends .fr-player button { min-height:32px;padding:5px 8px;font-size:12px; }
+    #friends .fr-location { display:block;color:#9fb6d4;font-size:11px;font-weight:500; }
     #friends .fr-chat { display:grid;gap:6px;max-height:180px;overflow:auto;padding:8px;background:#081522;border:1px solid #29496f;border-radius:9px; }
     #friends .fr-chat-message { overflow-wrap:anywhere;color:#eaf2ff; }
     #friends .fr-chat-message b { color:#ffd28b; }
@@ -145,6 +147,166 @@
       rideWith: ridingWith || null,
       updatedAt: Date.now()
     };
+  }
+
+  function worldY(state) {
+    return Number.isFinite(state?.z) ? state.z : state?.y;
+  }
+
+  function worldPosition(state) {
+    const y = worldY(state);
+    return state && Number.isFinite(state.x) && Number.isFinite(y) ? { x: state.x, y } : null;
+  }
+
+  function distanceLabel(distance) {
+    return distance >= 1000 ? `${(distance / 1000).toFixed(1)} km` : `${Math.round(distance)} m`;
+  }
+
+  function friendName(id, index) {
+    const name = memberNames.get(id) || peers.get(id)?.name;
+    return name && name !== playerName ? name : `Friend ${index}`;
+  }
+
+  function friendDistance(id) {
+    const friend = peers.get(id);
+    const position = worldPosition(friend);
+    const player = BB.player;
+    if (!position || !player) return null;
+    const updatedAt = Number(friend.updatedAt);
+    if (!Number.isFinite(updatedAt) || Date.now() - updatedAt > 5000) return null;
+    return Math.hypot(player.x - position.x, player.y - position.y) / (BB.U || 1);
+  }
+
+  function friendBearing(id) {
+    const position = worldPosition(peers.get(id));
+    const player = BB.player;
+    if (!position || !player) return "";
+    const dx = position.x - player.x;
+    const dy = position.y - player.y;
+    const directions = ["E", "NE", "N", "NW", "W", "SW", "S", "SE"];
+    const index = Math.round(Math.atan2(-dy, dx) / (Math.PI / 4) + 8) % 8;
+    return directions[index];
+  }
+
+  function friendLocationLabel(id) {
+    const distance = friendDistance(id);
+    return distance === null ? "Location syncing…" : `${distanceLabel(distance)} ${friendBearing(id)}`;
+  }
+
+  function updateFriendLocations() {
+    if (!panel.open) return;
+    for (const label of content.querySelectorAll("[data-friend-location]")) {
+      const id = label.dataset.friendLocation;
+      label.textContent = friendLocationLabel(id);
+      const locate = content.querySelector(`[data-friend-locate="${id}"]`);
+      if (locate) locate.disabled = friendDistance(id) === null;
+    }
+  }
+
+  function locateFriend(id) {
+    const position = worldPosition(peers.get(id));
+    const map = BB.bigMap;
+    if (friendDistance(id) === null || !position || !map?.view || !map.update) {
+      setStatus(map?.view ? "Waiting for this friend’s live location…" : "The big map is not available yet.", "#ffb888");
+      return;
+    }
+    trackedFriendId = id;
+    BB.mode = "map";
+    map.update(0, () => false);
+    map.view.cx = position.x;
+    map.view.cy = position.y;
+    panel.open = false;
+  }
+
+  function drawFriendMapMarkers(context, width, height) {
+    if (!channel || BB.mode !== "map" || !BB.bigMap?.screenOf || members.size < 2) return;
+    const ids = [...members].filter(id => id !== playerId).sort();
+    const centerX = width / 2;
+    const centerY = height / 2;
+    context.save();
+    context.font = "bold 13px system-ui";
+    context.textBaseline = "middle";
+    ids.forEach((id, index) => {
+      const state = peers.get(id);
+      const position = worldPosition(state);
+      const distance = friendDistance(id);
+      if (!position || distance === null) return;
+      const [x, y] = BB.bigMap.screenOf(position.x, position.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      const color = colors[(index + 1) % colors.length];
+      const status = state.rideWith ? "passenger" : state.vehicleType ? vehicleLabel(state.vehicleType) : "on foot";
+      const label = `${friendName(id, index + 1)} · ${distanceLabel(distance)} ${friendBearing(id)} · ${status}`;
+      let markerX = x;
+      let markerY = y;
+      if (x < 20 || x > width - 20 || y < 70 || y > height - 24) {
+        const dx = x - centerX;
+        const dy = y - centerY;
+        const left = 26;
+        const right = width - 64;
+        const top = 76;
+        const bottom = height - 36;
+        const scale = Math.min(
+          dx > 0 ? (right - centerX) / dx : dx < 0 ? (left - centerX) / dx : Infinity,
+          dy > 0 ? (bottom - centerY) / dy : dy < 0 ? (top - centerY) / dy : Infinity
+        );
+        markerX = centerX + dx * scale;
+        markerY = centerY + dy * scale;
+        context.save();
+        context.translate(markerX, markerY);
+        context.rotate(Math.atan2(dy, dx));
+        context.fillStyle = color;
+        context.strokeStyle = "#fff";
+        context.lineWidth = 2;
+        context.beginPath();
+        context.moveTo(11, 0);
+        context.lineTo(-7, -7);
+        context.lineTo(-4, 0);
+        context.lineTo(-7, 7);
+        context.closePath();
+        context.fill();
+        context.stroke();
+        context.restore();
+      } else {
+        context.fillStyle = color;
+        context.strokeStyle = "#fff";
+        context.lineWidth = 3;
+        context.beginPath();
+        context.arc(markerX, markerY, 9, 0, Math.PI * 2);
+        context.fill();
+        context.stroke();
+      }
+      const textWidth = context.measureText(label).width;
+      const pillWidth = Math.min(width - 20, textWidth + 14);
+      const pillX = BB.clamp(markerX + (markerX < centerX ? 14 : -pillWidth - 14), 10, width - pillWidth - 10);
+      const pillY = BB.clamp(markerY - 12, 74, height - 28);
+      context.fillStyle = "#102137ee";
+      context.fillRect(pillX, pillY, pillWidth, 24);
+      context.fillStyle = color;
+      context.fillText(label, pillX + 7, pillY + 12, pillWidth - 14);
+    });
+    if (trackedFriendId && BB.mode === "map") {
+      const index = ids.indexOf(trackedFriendId);
+      if (index >= 0) {
+        const label = `Tracking ${friendName(trackedFriendId, index + 1)} · press M or Esc to return`;
+        context.fillStyle = "#102137ee";
+        context.fillRect(10, 46, Math.min(width - 20, context.measureText(label).width + 20), 28);
+        context.fillStyle = "#ffe08a";
+        context.fillText(label, 20, 60, width - 40);
+      }
+    }
+    context.restore();
+  }
+
+  function installFriendMapLayer() {
+    const map = BB.bigMap;
+    if (!map?.draw || map.draw.friendMapLayer) return;
+    const draw = map.draw;
+    const friendLayer = function(context, width, height) {
+      draw.call(this, context, width, height);
+      drawFriendMapMarkers(context, width, height);
+    };
+    friendLayer.friendMapLayer = true;
+    map.draw = friendLayer;
   }
 
   function getSupabase() {
@@ -532,6 +694,7 @@
     for (const id of peers.keys()) {
       if (!members.has(id)) peers.delete(id);
     }
+    if (trackedFriendId && !members.has(trackedFriendId)) trackedFriendId = "";
     if (ridingWith && !members.has(ridingWith)) exitRide();
     syncVoiceConnections();
     statusText = `Connected · ${ids.length} joined · max ${roomLimit}`;
@@ -562,6 +725,7 @@
       a: old?.a ?? -payload.heading
     };
     peers.set(payload.id, next);
+    updateFriendLocations();
     if (!old || old.vehicleType !== next.vehicleType || old.rideWith !== next.rideWith) renderPanel();
   }
 
@@ -571,6 +735,7 @@
     onFootTarget = null;
     localState = null;
     roomCode = "";
+    trackedFriendId = "";
     members.clear();
     voiceEnabledMembers.clear();
     memberNames.clear();
@@ -779,16 +944,25 @@
       const row = element("div", "fr-player", undefined);
       const dot = element("i", "fr-dot", undefined, row);
       dot.style.background = colors[slot % colors.length];
-      const label = own ? `${playerName} (you)` : `Friend ${slot}`;
+      const label = own ? `${playerName} (you)` : friendName(id, slot);
       const stateLabel = peer?.rideWith ? " · passenger" : peer?.vehicleType ? " · driving" : "";
       const voiceLabel = !own && voiceEnabledMembers.has(id) ? " · mic on" : "";
-      element("span", "", `${label}${stateLabel}${voiceLabel}`, row);
+      const playerInfo = element("span", "", undefined, row);
+      element("span", "", `${label}${stateLabel}${voiceLabel}`, playerInfo);
+      if (!own) {
+        const location = element("small", "fr-location", friendLocationLabel(id), playerInfo);
+        location.dataset.friendLocation = id;
+      }
 
-      if (!own && peer?.vehicleType && !ridingWith && !BB.player?.veh) {
-        if (riderIds(id).length < passengerLimitFor(peer.vehicleType)) {
+      if (!own) {
+        const locate = button(row, "Locate", () => locateFriend(id));
+        locate.dataset.friendLocate = id;
+        locate.disabled = friendDistance(id) === null;
+        if (peer?.vehicleType && !ridingWith && !BB.player?.veh &&
+            riderIds(id).length < passengerLimitFor(peer.vehicleType)) {
           button(row, `Ride ${vehicleLabel(peer.vehicleType)}`, () => startRide(id));
         }
-      } else if (own && ridingWith) {
+      } else if (ridingWith) {
         button(row, "Exit ride", exitRide);
       }
     }
@@ -838,7 +1012,7 @@
     }
     button(footer, "Back to game", () => { panel.open = false; });
     button(footer, "Leave room", () => leaveRoom());
-    element("div", "fr-note", "Invite codes are private links. Anyone with the code can join.");
+    element("div", "fr-note", "Use Locate to follow a friend on the live map; press M or Esc to return. Invite codes are private links.");
     if (restoreChatFocus) {
       const nextInput = content.querySelector("#friends-chat-input");
       nextInput?.focus();
@@ -850,7 +1024,7 @@
     const driver = peers.get(id);
     const player = BB.player;
     if (!driver || !player || player.veh || driver.rideWith || !driver.vehicleType) return false;
-    return Math.hypot(player.x - driver.x, player.y - driver.y) <= 10 * BB.U;
+    return Math.hypot(player.x - driver.x, player.y - worldY(driver)) <= 10 * BB.U;
   }
 
   function riderIds(driverId) {
@@ -884,9 +1058,10 @@
     ][seatIndex] || { forward: -0.48, side: 0 };
     const heading = driver.heading || 0;
     const scale = BB.U || 1;
+    const driverY = worldY(driver);
     return {
       x: driver.x + (Math.sin(heading) * seat.forward + Math.cos(heading) * seat.side) * scale,
-      y: driver.y + (-Math.cos(heading) * seat.forward + Math.sin(heading) * seat.side) * scale,
+      y: driverY + (-Math.cos(heading) * seat.forward + Math.sin(heading) * seat.side) * scale,
       h: driver.h || 0,
       heading
     };
@@ -964,12 +1139,13 @@
   }
 
   function publishState() {
-    if (!channel || !BB.player || BB.mode !== "play") return;
+    if (!channel || !BB.player || !["play", "map"].includes(BB.mode)) return;
     applyRidePosition();
     const state = currentLocalState();
     if (!state || !Number.isFinite(state.x) || !Number.isFinite(state.y)) return;
     localState = state;
     peers.set(playerId, state);
+    updateFriendLocations();
     channel.send({ type: "broadcast", event: "player-state", payload: state })
       .then(result => {
         if (result !== "ok") console.warn("[PatnaCity multiplayer] State update:", result);
@@ -988,7 +1164,15 @@
     const riders = riderIds(state.rideWith);
     const index = Math.max(0, riders.indexOf(state.id));
     const position = seatPosition(driver, driver.vehicleType, index);
-    return { ...state, x: position.x, y: position.y, h: position.h, heading: position.heading, vehicleType: null };
+    return {
+      ...state,
+      x: position.x,
+      y: position.h,
+      z: position.y,
+      h: position.h,
+      heading: position.heading,
+      vehicleType: null
+    };
   }
 
   function randomLook(index) {
@@ -1074,6 +1258,18 @@
 
   function renderPeers() {
     frameId = requestAnimationFrame(renderPeers);
+    installFriendMapLayer();
+    if (BB.mode === "map" && trackedFriendId) {
+      const position = worldPosition(peers.get(trackedFriendId));
+      if (position && friendDistance(trackedFriendId) !== null && BB.bigMap?.view) {
+        BB.bigMap.view.cx = position.x;
+        BB.bigMap.view.cy = position.y;
+      } else {
+        trackedFriendId = "";
+      }
+    } else if (BB.mode !== "map") {
+      trackedFriendId = "";
+    }
     const toggleDisplay = BB.mode === "play" ? "block" : "none";
     if (toggle.style.display !== toggleDisplay) toggle.style.display = toggleDisplay;
     if (!BB.R3?.scene || !BB.player) return;
@@ -1091,7 +1287,7 @@
       const raw = peers.get(id);
       if (!raw) return;
       const state = seatPoseFor(raw);
-      const distance = Math.hypot(BB.player.x - state.x, BB.player.y - state.y) / (BB.U || 1);
+      const distance = Math.hypot(BB.player.x - state.x, BB.player.y - worldY(state)) / (BB.U || 1);
       const visual = ensureVisual(id, state, index + 1);
       const model = visual.man || visual.mesh;
       if (distance > 150 || visibleCount >= nearbyLimit) {
