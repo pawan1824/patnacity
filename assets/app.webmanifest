@@ -1,0 +1,15 @@
+{
+"name": "PatnaCity",
+"short_name": "PatnaCity",
+ "start_url": "../",
+ "scope": "../",
+ "display": "fullscreen",
+ "display_override": [
+  "fullscreen",
+  "standalone"
+ ],
+ "orientation": "landscape",
+ "background_color": "#1b1410",
+ "theme_color": "#1b1410",
+ "description": "Patna ka open-world game"
+}

@@ -1,0 +1,684 @@
+(() => {
+  "use strict";
+
+  const config = window.PATNACITY_SUPABASE_CONFIG;
+  const roomLimit = 8;
+  const passengerLimit = 4;
+  const roomAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const colors = ["#ff846c", "#78e2ff", "#ffda58", "#6bf3ac", "#e3a1ff", "#ff99cd", "#aebcff", "#ffb560"];
+  const roomFromHash = decodeURIComponent(location.hash.slice(1)).toUpperCase();
+  const validRoomFromHash = /^[A-HJ-NP-Z2-9]{8}$/.test(roomFromHash) ? roomFromHash : "";
+  const playerId = window.crypto?.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  const playerName = localStorage.getItem("patnacity-player-name") || "Player";
+  const peers = new Map();
+  const members = new Set();
+  const visuals = new Map();
+  let supabase;
+  let channel;
+  let roomCode = "";
+  let ridingWith = "";
+  let statusText = "Create a room or enter an invite code.";
+  let statusColor = "#cfe0f5";
+  let lastVehicleType;
+  let connectionGeneration = 0;
+  let frameId = 0;
+  let sendTimer = 0;
+  let localState = null;
+  let onFootTarget = null;
+  const oldPedTarget = BB.Crowd?.pedTarget;
+
+  const panel = document.createElement("details");
+  panel.id = "friends";
+  panel.style.cssText = "position:fixed;z-index:10000;right:12px;top:12%;width:min(360px,92vw);max-height:82vh;overflow:auto;background:#102137f2;color:#fff;border:1px solid #4f87c7;border-radius:14px;padding:12px;font:14px/1.45 system-ui;box-shadow:0 12px 40px #0009;user-select:text";
+  panel.innerHTML = '<summary style="cursor:pointer;font-weight:800;font-size:16px">👥 Play with friends</summary><div class="fr-content"></div>';
+  document.body.append(panel);
+  const content = panel.querySelector(".fr-content");
+
+  const style = document.createElement("style");
+  style.textContent = `
+    #friends summary { padding: 3px 2px 8px; }
+    #friends .fr-content { display:grid; gap:9px; }
+    #friends h3 { margin:4px 0 0; color:#ffd28b; font-size:12px; letter-spacing:.07em; text-transform:uppercase; }
+    #friends p { margin:0; color:${statusColor}; }
+    #friends .fr-row { display:flex; align-items:center; gap:8px; }
+    #friends .fr-row > * { flex:1; min-width:0; }
+    #friends button,#friends input { box-sizing:border-box; min-height:40px; padding:8px 10px; border:0; border-radius:9px; font:600 14px system-ui; }
+    #friends button { background:#29496f; color:#fff; cursor:pointer; }
+    #friends button.fr-primary { background:linear-gradient(110deg,#ffb700,#f58a17); color:#271900; font-weight:800; }
+    #friends button:disabled { opacity:.48; cursor:not-allowed; }
+    #friends input { width:100%; background:#081522; color:#fff; border:1px solid #385777; text-transform:uppercase; }
+    #friends .fr-code { font:800 20px/1.2 ui-monospace,monospace; letter-spacing:.14em; color:#ffe08a; text-align:center; }
+    #friends .fr-note { color:#9fb6d4; font-size:12px; }
+    #friends .fr-player { display:flex; gap:8px; align-items:center; }
+    #friends .fr-dot { width:11px;height:11px;border-radius:50%;flex:none; }
+    #friends .fr-player span { flex:1; }
+    #friends .fr-player button { min-height:32px;padding:5px 8px;font-size:12px; }
+    #patnacity-friends-toggle { position:fixed;z-index:9998;left:50%;bottom:12px;transform:translateX(-50%);min-height:44px;padding:0 18px;border:0;border-radius:24px;background:#e8541e;color:#fff;font:800 14px system-ui;cursor:pointer;display:none; }
+    #qs.pc-menu > #qs-friends { display:none!important; }
+  `;
+  document.head.append(style);
+
+  function element(tag, className, text, parent = content) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    parent.append(node);
+    return node;
+  }
+
+  function button(parent, text, action, primary = false) {
+    const node = element("button", primary ? "fr-primary" : "", text, parent);
+    node.type = "button";
+    node.addEventListener("click", action);
+    return node;
+  }
+
+  function setStatus(text, color = "#cfe0f5") {
+    statusText = text;
+    statusColor = color;
+    renderPanel();
+  }
+
+  function inviteUrl(code = roomCode) {
+    return `${location.origin}${location.pathname}${location.search}#${code}`;
+  }
+
+  function setInviteHash(code) {
+    const next = new URL(location.href);
+    next.hash = code || "";
+    history.replaceState(null, "", next);
+  }
+
+  function createRoomCode() {
+    const bytes = new Uint8Array(8);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, value => roomAlphabet[value % roomAlphabet.length]).join("");
+  }
+
+  function cleanCode(value) {
+    return value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+  }
+
+  function currentVehicleType() {
+    const player = BB.player;
+    if (!player?.veh) return null;
+    return typeof player.veh.type === "string" ? player.veh.type : "car";
+  }
+
+  function currentLocalState() {
+    const player = BB.player;
+    if (!player) return null;
+    const vehicle = player.veh;
+    return {
+      id: playerId,
+      name: playerName.slice(0, 20),
+      x: Number(vehicle ? vehicle.x : player.x),
+      y: Number(vehicle ? vehicle.y : player.y),
+      h: Number(vehicle ? vehicle.h || 0 : player.h || 0),
+      heading: Number(vehicle ? vehicle.angle || 0 : player.heading || 0),
+      vehicleType: ridingWith ? null : currentVehicleType(),
+      rideWith: ridingWith || null,
+      updatedAt: Date.now()
+    };
+  }
+
+  function getSupabase() {
+    if (supabase) return Promise.resolve(supabase);
+    if (!config?.url || !config?.publishableKey) {
+      return Promise.reject(new Error("Supabase URL or publishable key is not configured."));
+    }
+    return import("https://esm.sh/@supabase/supabase-js@2")
+      .then(module => {
+        supabase = module.createClient(config.url, config.publishableKey, {
+          realtime: { params: { eventsPerSecond: 15 } }
+        });
+        return supabase;
+      });
+  }
+
+  function presenceIds() {
+    if (!channel) return [];
+    return Object.keys(channel.presenceState()).sort();
+  }
+
+  function syncRoster() {
+    if (!channel) return;
+    const ids = presenceIds();
+    if (ids.length > roomLimit) {
+      leaveRoom().then(
+        () => setStatus("Room is full. A room can have up to 8 players.", "#ff9b87"),
+        error => {
+          console.warn("[PatnaCity multiplayer] Could not leave a full room:", error);
+          setStatus("Room is full, but disconnecting failed. Reload the game.", "#ff9b87");
+        }
+      );
+      return;
+    }
+
+    members.clear();
+    ids.forEach(id => members.add(id));
+    for (const id of peers.keys()) {
+      if (!members.has(id)) peers.delete(id);
+    }
+    if (ridingWith && !members.has(ridingWith)) exitRide();
+    statusText = `Connected · ${ids.length}/${roomLimit} players`;
+    statusColor = "#8ff0bb";
+    renderPanel();
+  }
+
+  function validateState(payload) {
+    return payload && typeof payload.id === "string" &&
+      Number.isFinite(payload.x) && Number.isFinite(payload.y) &&
+      Number.isFinite(payload.heading) && Number.isFinite(payload.h);
+  }
+
+  function receiveState(payload) {
+    if (!validateState(payload) || payload.id === playerId || !members.has(payload.id)) return;
+    const old = peers.get(payload.id);
+    const next = {
+      ...payload,
+      vehicleType: typeof payload.vehicleType === "string" ? payload.vehicleType.slice(0, 20) : null,
+      rideWith: typeof payload.rideWith === "string" ? payload.rideWith.slice(0, 80) : null,
+      tx: payload.x,
+      ty: payload.h,
+      tz: payload.y,
+      ta: -payload.heading,
+      x: old?.x ?? payload.x,
+      y: old?.y ?? payload.h,
+      z: old?.z ?? payload.y,
+      a: old?.a ?? -payload.heading
+    };
+    peers.set(payload.id, next);
+    if (!old || old.vehicleType !== next.vehicleType || old.rideWith !== next.rideWith) renderPanel();
+  }
+
+  async function leaveRoom() {
+    connectionGeneration++;
+    ridingWith = "";
+    onFootTarget = null;
+    localState = null;
+    roomCode = "";
+    members.clear();
+    peers.clear();
+    for (const visual of visuals.values()) releaseVisual(visual);
+    visuals.clear();
+    if (BB.Crowd && oldPedTarget) BB.Crowd.pedTarget = oldPedTarget;
+    if (BB.Traffic) BB.Traffic.friendVehicles = 0;
+    const oldChannel = channel;
+    channel = null;
+    if (oldChannel && supabase) await supabase.removeChannel(oldChannel);
+    setInviteHash("");
+    statusText = "Create a room or enter an invite code.";
+    statusColor = "#cfe0f5";
+    renderPanel();
+  }
+
+  async function connectRoom(code) {
+    code = cleanCode(code);
+    if (!/^[A-HJ-NP-Z2-9]{8}$/.test(code)) {
+      setStatus("Enter the 8-character invite code.", "#ffb888");
+      return;
+    }
+    await leaveRoom();
+    const attempt = ++connectionGeneration;
+    roomCode = code;
+    setInviteHash(code);
+    setStatus("Connecting to room…");
+
+    try {
+      const client = await getSupabase();
+      const nextChannel = client.channel(`patnacity-${code}`, {
+        config: {
+          broadcast: { self: false },
+          presence: { key: playerId },
+          private: false
+        }
+      });
+      channel = nextChannel;
+      nextChannel
+        .on("broadcast", { event: "player-state" }, ({ payload }) => receiveState(payload))
+        .on("presence", { event: "sync" }, syncRoster)
+        .on("presence", { event: "join" }, syncRoster)
+        .on("presence", { event: "leave" }, syncRoster);
+
+      await new Promise((resolve, reject) => {
+        let settled = false;
+        const timeout = setTimeout(() => {
+          if (!settled && attempt === connectionGeneration) {
+            settled = true;
+            reject(new Error("Supabase Realtime did not respond. Check the project Realtime setting."));
+          }
+        }, 12000);
+        nextChannel.subscribe(async status => {
+          if (attempt !== connectionGeneration) {
+            if (!settled) {
+              settled = true;
+              clearTimeout(timeout);
+              resolve();
+            }
+            return;
+          }
+          if (status === "SUBSCRIBED" && !settled) {
+            try {
+              const tracked = await nextChannel.track({ id: playerId, name: playerName.slice(0, 20) });
+              if (tracked !== "ok") throw new Error(`Could not join room presence (${tracked}).`);
+              settled = true;
+              clearTimeout(timeout);
+              resolve();
+            } catch (error) {
+              settled = true;
+              clearTimeout(timeout);
+              reject(error);
+            }
+          } else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(status) && !settled) {
+            settled = true;
+            clearTimeout(timeout);
+            reject(new Error(`Realtime connection failed (${status}).`));
+          }
+        });
+      });
+
+      if (attempt !== connectionGeneration) return;
+      const count = presenceIds().length;
+      if (count > roomLimit) {
+        await leaveRoom();
+        setStatus("Room is full. A room can have up to 8 players.", "#ff9b87");
+        return;
+      }
+      panel.open = true;
+      setStatus(`Connected · ${count}/${roomLimit} players`, "#8ff0bb");
+      syncRoster();
+    } catch (error) {
+      if (attempt !== connectionGeneration) return;
+      console.error("[PatnaCity multiplayer]", error);
+      if (channel) await leaveRoom();
+      else {
+        roomCode = "";
+        setInviteHash("");
+      }
+      setStatus(error.message || "Could not connect. Check Supabase Realtime settings.", "#ff9b87");
+    }
+  }
+
+  function renderPanel() {
+    if (!content) return;
+    content.replaceChildren();
+    element("p", "", statusText).style.color = statusColor;
+
+    if (!channel || !roomCode) {
+      const input = element("input", "", undefined);
+      input.id = "friends-code";
+      input.placeholder = "8-character invite code";
+      input.maxLength = 8;
+      input.autocomplete = "off";
+      input.spellcheck = false;
+      input.value = validRoomFromHash;
+      input.addEventListener("input", () => {
+        input.value = cleanCode(input.value);
+      });
+      input.addEventListener("keydown", event => {
+        if (event.key === "Enter") connectRoom(input.value);
+      });
+      const row = element("div", "fr-row", undefined);
+      button(row, "Create room", () => connectRoom(createRoomCode()), true);
+      button(row, "Join with code", () => connectRoom(input.value));
+      element("div", "fr-note", "Rooms support up to 8 players. A car can carry one driver and 4 passengers.");
+      return;
+    }
+
+    element("h3", "", "Room invite");
+    element("div", "fr-code", roomCode);
+    const linkRow = element("div", "fr-row", undefined);
+    button(linkRow, "Copy invite link", async event => {
+      const url = inviteUrl();
+      try {
+        await navigator.clipboard.writeText(url);
+        event.currentTarget.textContent = "Copied";
+      } catch {
+        window.prompt("Copy this invite link", url);
+      }
+    }, true);
+    button(linkRow, "WhatsApp", () => {
+      const url = inviteUrl();
+      window.open(`https://wa.me/?text=${encodeURIComponent(`Join my PatnaCity room: ${url}`)}`, "_blank", "noopener");
+    });
+
+    const ids = [...members].sort();
+    element("h3", "", `Players · ${ids.length}/${roomLimit}`);
+    let remoteIndex = 0;
+    for (const id of ids) {
+      const own = id === playerId;
+      const peer = own ? localState : peers.get(id);
+      const slot = own ? 0 : ++remoteIndex;
+      const row = element("div", "fr-player", undefined);
+      const dot = element("i", "fr-dot", undefined, row);
+      dot.style.background = colors[slot % colors.length];
+      const label = own ? `${playerName} (you)` : `Friend ${slot}`;
+      const stateLabel = peer?.rideWith ? " · passenger" : peer?.vehicleType ? " · driving" : "";
+      element("span", "", `${label}${stateLabel}`, row);
+
+      if (!own && peer?.vehicleType && !ridingWith && !BB.player?.veh && canBoard(id)) {
+        const riders = riderIds(id).length;
+        if (riders < passengerLimit) {
+          button(row, "Ride", () => startRide(id));
+        }
+      } else if (own && ridingWith) {
+        button(row, "Exit car", exitRide);
+      }
+    }
+
+    const footer = element("div", "fr-row", undefined);
+    button(footer, "Back to game", () => { panel.open = false; });
+    button(footer, "Leave room", () => leaveRoom());
+    element("div", "fr-note", "Invite codes are private links. Anyone with the code can join.");
+  }
+
+  function canBoard(id) {
+    const driver = peers.get(id);
+    const player = BB.player;
+    if (!driver || !player || player.veh || driver.rideWith || !driver.vehicleType) return false;
+    return Math.hypot(player.x - driver.x, player.y - driver.y) <= 10 * BB.U;
+  }
+
+  function riderIds(driverId) {
+    const ids = [...peers.entries()]
+      .filter(([id, state]) => id !== playerId && state.rideWith === driverId)
+      .map(([id]) => id);
+    if (ridingWith === driverId) ids.push(playerId);
+    return [...new Set(ids)].sort();
+  }
+
+  function seatPosition(driver, seatIndex) {
+    const seat = [
+      { forward: 0.15, side: 0.52 },
+      { forward: -0.48, side: -0.48 },
+      { forward: -0.48, side: 0.48 },
+      { forward: -0.83, side: 0 }
+    ][seatIndex] || { forward: -0.48, side: 0 };
+    const heading = driver.heading || 0;
+    const scale = BB.U || 1;
+    return {
+      x: driver.x + (Math.sin(heading) * seat.forward + Math.cos(heading) * seat.side) * scale,
+      y: driver.y + (-Math.cos(heading) * seat.forward + Math.sin(heading) * seat.side) * scale,
+      h: driver.h || 0,
+      heading
+    };
+  }
+
+  function startRide(driverId) {
+    const driver = peers.get(driverId);
+    if (!driver || !canBoard(driverId)) {
+      setStatus("Move close to a friend who is driving, then try again.", "#ffb888");
+      return;
+    }
+    const occupied = riderIds(driverId).length;
+    if (occupied >= passengerLimit) {
+      setStatus("That car already has 4 passengers.", "#ffb888");
+      return;
+    }
+    ridingWith = driverId;
+    BB.keys = {};
+    BB.pressed = {};
+    panel.open = false;
+    renderPanel();
+  }
+
+  function exitRide() {
+    const driver = peers.get(ridingWith);
+    if (driver) {
+      const seat = riderIds(ridingWith).indexOf(playerId);
+      const position = seatPosition(driver, Math.max(0, seat));
+      const heading = position.heading;
+      const scale = BB.U || 1;
+      const player = BB.player;
+      if (player) {
+        player.x = position.x + Math.cos(heading) * 1.1 * scale;
+        player.y = position.y + Math.sin(heading) * 1.1 * scale;
+        player.h = position.h;
+        player.heading = heading;
+        player.air = 0;
+        player.airV = 0;
+      }
+    }
+    ridingWith = "";
+    renderPanel();
+  }
+
+  function applyRidePosition() {
+    if (!ridingWith) return;
+    const driver = peers.get(ridingWith);
+    if (!driver || !driver.vehicleType) {
+      exitRide();
+      return;
+    }
+    const player = BB.player;
+    if (!player || player.veh) {
+      ridingWith = "";
+      return;
+    }
+    const riders = riderIds(ridingWith);
+    const position = seatPosition(driver, Math.max(0, riders.indexOf(playerId)));
+    player.x = position.x;
+    player.y = position.y;
+    player.h = position.h;
+    player.heading = position.heading;
+    player.air = 0;
+    player.airV = 0;
+    player.moving = false;
+    player.running = false;
+    BB.keys = {};
+    BB.pressed = {};
+  }
+
+  function onMovementKey(event) {
+    if (!ridingWith || event.code === "Escape") return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+
+  function publishState() {
+    if (!channel || !BB.player || BB.mode !== "play") return;
+    applyRidePosition();
+    const state = currentLocalState();
+    if (!state || !Number.isFinite(state.x) || !Number.isFinite(state.y)) return;
+    localState = state;
+    peers.set(playerId, state);
+    channel.send({ type: "broadcast", event: "player-state", payload: state })
+      .then(result => {
+        if (result !== "ok") console.warn("[PatnaCity multiplayer] State update:", result);
+      })
+      .catch(error => console.warn("[PatnaCity multiplayer] State update failed:", error));
+    if (lastVehicleType !== state.vehicleType) {
+      lastVehicleType = state.vehicleType;
+      renderPanel();
+    }
+  }
+
+  function seatPoseFor(state) {
+    if (!state?.rideWith) return state;
+    const driver = peers.get(state.rideWith);
+    if (!driver?.vehicleType) return state;
+    const riders = riderIds(state.rideWith);
+    const index = Math.max(0, riders.indexOf(state.id));
+    const position = seatPosition(driver, index);
+    return { ...state, x: position.x, y: position.y, h: position.h, heading: position.heading, vehicleType: null };
+  }
+
+  function randomLook(index) {
+    const shirts = ["#c8442f", "#1f6f8b", "#d9a521", "#2e8b57", "#7b4fa0", "#d1497a", "#3f51b5", "#e0782e"];
+    const pants = ["#2b3a55", "#33302b", "#3b4a2f", "#20242c", "#4a4038", "#26323f", "#5a5247", "#1e2a38"];
+    return {
+      shirt: shirts[index % shirts.length],
+      pants: pants[index % pants.length],
+      skin: "#b07a54",
+      hair: "#161616",
+      moustache: index % 2 === 1,
+      height: 1.72,
+      age: 25,
+      belly: 1
+    };
+  }
+
+  function disposeVisual(visual) {
+    if (visual.man) {
+      visual.man.removeFromParent();
+      BB.People3D?.release?.(visual.man);
+    }
+    if (visual.mesh) {
+      visual.mesh.removeFromParent();
+      visual.mesh.traverse?.(child => {
+        child.geometry?.dispose?.();
+        if (Array.isArray(child.material)) child.material.forEach(material => material.dispose());
+        else child.material?.dispose?.();
+      });
+    }
+  }
+
+  function makePerson(index) {
+    if (BB.People3D?.make) {
+      const man = BB.People3D.make(randomLook(index));
+      BB.R3.scene.add(man);
+      return { man, kind: "person" };
+    }
+    const group = new THREE.Group();
+    const material = new THREE.MeshBasicMaterial({ color: colors[index % colors.length] });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.05, 0.35), material);
+    body.position.y = 0.85;
+    group.add(body);
+    BB.R3.scene.add(group);
+    return { mesh: group, kind: "person" };
+  }
+
+  function makeVehicle(type, index) {
+    const group = new THREE.Group();
+    const spec = BB.VSPEC?.[type] || BB.VSPEC?.car || { w: 2, h: 4 };
+    const scale = BB.U || 1;
+    const width = Math.max(1.3, spec.w || 2) / scale;
+    const length = Math.max(2.4, spec.h || 4) / scale;
+    const bodyMaterial = new THREE.MeshBasicMaterial({ color: colors[index % colors.length] });
+    const trimMaterial = new THREE.MeshBasicMaterial({ color: "#162439" });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(width, 0.68, length), bodyMaterial);
+    body.position.y = 0.56;
+    group.add(body);
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(width * 0.68, 0.55, length * 0.48), trimMaterial);
+    cabin.position.set(-width * 0.06, 1.12, 0);
+    group.add(cabin);
+    for (const side of [-1, 1]) {
+      for (const end of [-1, 1]) {
+        const wheel = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.32, 0.2), trimMaterial);
+        wheel.position.set(side * width * 0.34, 0.24, end * length * 0.37);
+        group.add(wheel);
+      }
+    }
+    group.scale.setScalar(scale);
+    BB.R3.scene.add(group);
+    return { mesh: group, kind: type };
+  }
+
+  function ensureVisual(id, peer, index) {
+    const type = peer.vehicleType || "person";
+    let visual = visuals.get(id);
+    if (visual?.kind === type) return visual;
+    if (visual) disposeVisual(visual);
+    visual = type === "person" ? makePerson(index) : makeVehicle(type, index);
+    visuals.set(id, visual);
+    return visual;
+  }
+
+  function renderPeers() {
+    frameId = requestAnimationFrame(renderPeers);
+    const toggleDisplay = BB.mode === "play" ? "block" : "none";
+    if (toggle.style.display !== toggleDisplay) toggle.style.display = toggleDisplay;
+    if (!BB.R3?.scene || !BB.player) return;
+    if (BB.mode === "play") applyRidePosition();
+
+    const time = performance.now();
+    const amount = 1 - Math.exp(-Math.max(0, time - (renderPeers.lastTime || time)) / 150);
+    renderPeers.lastTime = time;
+    const slots = [...members].filter(id => id !== playerId).sort();
+    const nearbyLimit = BB.Traffic?.lite?.() || BB.settings?.quality === "low" ? 3 : 7;
+    let visibleCount = 0;
+    let vehicleCount = 0;
+
+    slots.forEach((id, index) => {
+      const raw = peers.get(id);
+      if (!raw) return;
+      const state = seatPoseFor(raw);
+      const distance = Math.hypot(BB.player.x - state.x, BB.player.y - state.y) / (BB.U || 1);
+      const visual = ensureVisual(id, state, index + 1);
+      const model = visual.man || visual.mesh;
+      if (distance > 150 || visibleCount >= nearbyLimit) {
+        model.visible = false;
+        return;
+      }
+      visibleCount++;
+      if (state.vehicleType) vehicleCount++;
+      const x = model.position.x;
+      const z = model.position.z;
+      const speed = Math.hypot(state.tx - state.x, state.tz - state.z);
+      state.x += (state.tx - state.x) * amount;
+      state.y += (state.ty - state.y) * amount;
+      state.z += (state.tz - state.z) * amount;
+      state.a += Math.atan2(Math.sin(state.ta - state.a), Math.cos(state.ta - state.a)) * amount;
+      model.visible = true;
+      model.position.set(state.x, state.y, state.z);
+      model.rotation.y = state.a;
+      if (visual.man && BB.People3D?.animate) {
+        BB.People3D.animate(visual.man, BB.time, {
+          moving: speed > 0.3 * BB.U,
+          speed,
+          running: speed > 2.8 * BB.U
+        });
+      }
+      if (model.position.x !== x || model.position.z !== z) {
+        model.updateMatrixWorld(true);
+      }
+    });
+
+    for (const [id, visual] of visuals) {
+      if (!members.has(id)) {
+        disposeVisual(visual);
+        visuals.delete(id);
+      }
+    }
+    if (BB.Traffic) BB.Traffic.friendVehicles = vehicleCount;
+    if (BB.Crowd && oldPedTarget) {
+      BB.Crowd.pedTarget = () => Math.max(0, oldPedTarget() - visibleCount);
+    }
+  }
+
+  function openFriends() {
+    panel.style.display = "";
+    panel.open = true;
+    renderPanel();
+  }
+
+  const toggle = document.createElement("button");
+  toggle.id = "patnacity-friends-toggle";
+  toggle.type = "button";
+  toggle.textContent = "👥 Friends";
+  toggle.addEventListener("pointerdown", event => event.stopPropagation());
+  toggle.addEventListener("click", openFriends);
+  document.body.append(toggle);
+
+  for (const eventName of ["pointerdown", "touchstart", "click", "keydown"]) {
+    panel.addEventListener(eventName, event => event.stopPropagation());
+  }
+  window.addEventListener("keydown", onMovementKey, true);
+  window.addEventListener("keyup", onMovementKey, true);
+  window.addEventListener("pagehide", () => {
+    cancelAnimationFrame(frameId);
+    if (channel && supabase) supabase.removeChannel(channel);
+  });
+
+  window.BB_WANT_FRIENDS && openFriends();
+  window.BB_WANT_FRIENDS = false;
+  window.BB.Friends = { open: openFriends };
+  renderPanel();
+  renderPeers();
+  sendTimer = setInterval(publishState, 100);
+  if (validRoomFromHash) {
+    openFriends();
+    connectRoom(validRoomFromHash);
+  }
+})();

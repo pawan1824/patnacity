@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <link rel="manifest" href="assets/app.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PatnaCity</title>
+  <meta name="description" content="Patna ki sadkon pe ek desi open-world game: real 3D Patna, autos, litti, police aur missions. Phone aur computer dono pe chalta hai.">
+  <meta property="og:title" content="PatnaCity: Patna ka open-world game">
+  <meta property="og:description" content="Real Patna in 3D: Gandhi Maidan, Golghar, Bihar Museum, Patna Junction. Auto chalao, litti pahunchao, pulis se bacho.">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#1b1410">
+  <style>
+    html,body{margin:0;height:100%;background:#1b1410;overflow:hidden}
+    canvas{display:block;outline:none;position:absolute;left:0;top:0}
+    #hud{touch-action:none}
+    body::after{content:"";position:fixed;inset:0;z-index:5;pointer-events:none;
+      background:radial-gradient(ellipse at center,transparent 48%,rgba(10,6,4,.34) 100%);
+      mix-blend-mode:multiply}
+    @media(prefers-reduced-motion:reduce){body::after{display:none}}
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <canvas id="hud" tabindex="0"></canvas>
+  <script>(function(){var t=location.search;if(/[?&]safe=1(?:&|$)/.test(t)){var e="pcnorth nwgap swgap nearcrowd crowdplace students parkplace ghatlife lowshade streetwear lightplus nightwarm interiors2 metroride culture roofboards fronts2 ranks2 leafplant livestart sound3".split(" ").filter(function(a){return!new RegExp("[?&]"+a+"=").test(t)});if(e.length)try{history.replaceState(null,"",location.pathname+t+"&"+e.join("=0&")+"=0"+location.hash)}catch{}}})();</script>
+  <script>(function(){if(/[?&]bench=1/.test(location.search)){window.__bench=!0;var r=49734321,o=function(){r=r+1831565813|0;var n=Math.imul(r^r>>>15,1|r);return n=n+Math.imul(n^n>>>7,61|n)^n,((n^n>>>14)>>>0)/4294967296};Math.random=o,window.__benchSeed=function(n){r=(n===void 0?49734321:n)|0};try{window.crypto&&(window.crypto.getRandomValues=function(n){for(var t=Math.pow(2,8*n.BYTES_PER_ELEMENT),e=0;e<n.length;e++)n[e]=Math.floor(o()*t);return n},window.crypto.randomUUID&&(window.crypto.randomUUID=function(){for(var n="",t=0;t<32;t++)n+=Math.floor(o()*16).toString(16);return n.slice(0,8)+"-"+n.slice(8,12)+"-4"+n.slice(13,16)+"-a"+n.slice(17,20)+"-"+n.slice(20,32)}))}catch{}}})();</script>
+  <script>(function(){if(/[?&]qasweep=/.test(location.search)){var n=window.__qa={log:[],where:"boot",t0:Date.now()};try{var o=window.localStorage,i=window.sessionStorage,a="qa-ls:",r=Storage.prototype,u=r.getItem,p=r.setItem,l=r.removeItem,f=r.key,h=r.clear,c=function(){for(var t=[],e=0;e<i.length;e++){var g=f.call(i,e);g&&g.indexOf(a)===0&&t.push(g.slice(a.length))}return t};r.getItem=function(t){return this===o?u.call(i,a+t):u.apply(this,arguments)},r.setItem=function(t,e){return this===o?p.call(i,a+t,String(e)):p.apply(this,arguments)},r.removeItem=function(t){return this===o?l.call(i,a+t):l.apply(this,arguments)},r.key=function(t){return this===o?c()[t]===void 0?null:c()[t]:f.apply(this,arguments)},r.clear=function(){if(this!==o)return h.apply(this,arguments);c().forEach(function(t){l.call(i,a+t)})};var d=Object.getOwnPropertyDescriptor(Storage.prototype,"length");Object.defineProperty(Storage.prototype,"length",{configurable:!0,get:function(){return this===o?c().length:d.get.call(this)}}),n.storage="session:"+a}catch(t){n.storage="FAILED "+t.message}var s=function(t,e){n.log.push({kind:t,msg:String(e).slice(0,400),where:n.where,t:Date.now()-n.t0}),n.log.length>5e3&&n.log.splice(0,1e3)},m=function(t){try{return Array.prototype.map.call(t,function(e){return e&&e.stack?String(e.message||e)+" @"+String(e.stack).split(`
+`)[1]:typeof e=="object"?JSON.stringify(e):String(e)}).join(" ")}catch{return"?"}};["error","warn"].forEach(function(t){var e=console[t];console[t]=function(){return s(t,m(arguments)),e.apply(console,arguments)}}),window.addEventListener("error",function(t){t.target&&t.target!==window&&(t.target.src||t.target.href)?s("loadfail",t.target.src||t.target.href):s("pageerror",(t.message||"")+" @"+(t.filename||"").replace(/^.*\//,"")+":"+t.lineno)},!0),window.addEventListener("unhandledrejection",function(t){var e=t.reason;s("rejection",e&&e.stack?e.message+" @"+String(e.stack).split(`
+`)[1]:e)}),window.addEventListener("load",function(){var t=document.createElement("script");t.src="js/qasweep.js",document.body.appendChild(t)})}})();</script>
+  <script>window.BB_ICONS={ride:'<circle cx="5.5" cy="17" r="2.8"/><circle cx="18.5" cy="17" r="2.8"/><path d="M8.5 17h6l2.5-10h-3M17.5 14.2 16.6 9M3 11.5h7l2.5 5"/>',out:'<path d="M10 4H5v16h5M9 12h11M16 8l4 4-4 4"/>',talk:'<path d="M4 5h16v11h-9l-5 4v-4H4z"/>',take:'<path d="M12 3v10M8 9.5l4 4 4-4M4 14v6h16v-6"/>',jump:'<path d="M12 20V6M6 11l6-6 6 6"/>',crouch:'<path d="M12 3v11M6 9l6 6 6-6M5 20h14"/>',run:'<path d="M5 6l6 6-6 6M13 6l6 6-6 6"/>',gas:'<path d="M12 21V8M5 13l7-7 7 7M6 3h12"/>',brake:'<path d="M8 4h8l4 4v8l-4 4H8l-4-4V8zM8 12h8"/>',horn:'<path d="M4 10v4h4l6 4V6l-6 4zM17 9.5c1 1.7 1 3.3 0 5M19.8 7.5c2 3 2 6 0 9"/>',hit:'<path d="M12 3l1.8 5L19 6l-2.5 4.7L21 13l-5.3 1 .8 6L12 16l-4.5 4 .8-6L3 13l4.5-2.3L5 6l5.2 2z"/>',aim:'<circle cx="12" cy="12" r="6"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/>',swap:'<path d="M5 8h13l-3.5-3.5M19 16H6l3.5 3.5"/>',job:'<path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16"/>',menu:'<path d="M4 6h16M4 12h16M4 18h16"/>'};</script>
+  <script>/[?&]quickstart=0/.test(location.search)||document.write('<script src="js/quickstart.js?v=03a19c7a7"><\/script>');</script>
+  <script src="js/supabase-config.js?v=patnacity-mp-2"></script>
+  <script src="vendor/three.global.js?v=03a19c7a5"></script>
+  <script src="vendor/ktx2.global.js?v=03a19c7a5"></script>
+  <script src="data/map/index.js?v=03a19c7a5"></script>
+  <script>/[?&]groundfill=0/.test(location.search)||(window.BB_GROUND_ON=1,document.write('<script src="data/groundcover.js?v=03a19c7a5"><\/script>'));</script>
+  <script>/[?&]kb=1/.test(location.search)&&(window.BB_MAP_DIR="data/map-kb/",document.write('<script src="data/map-kb/index.js?v=03a19c7a5"><\/script>'));</script>
+  <script>/[?&](areas|kb)=[01]/.test(location.search)||history.replaceState(null,"",location.pathname+(location.search?location.search+"&":"?")+"areas=1"+location.hash);</script>
+  <script>/[?&]areas=1/.test(location.search)&&!/[?&]kb=1/.test(location.search)&&document.write('<script src="data/map/streamed.js?v=03a19c7a5"><\/script>');</script>
+  <script>window.BB_MAP_STREAMED&&new URLSearchParams(location.search).get("airport")!=="0"&&(window.BB_AIRPORT=!0,BB_MAP_STREAMED.regions.push({id:"danapur",name:"Danapur road",x0:-2420,z0:3655.4,x1:-500,z1:4e3}));</script>
+  <script src="js/maptiles.js?v=03a19c7a5"></script>
+  <script src="data/lines.js?v=03a19c7a5"></script>
+  <script src="data/lines-story.js?v=03a19c7a5"></script>
+  <script src="data/lines-jobs.js?v=03a19c7a5"></script>
+  <script src="data/lines-events.js?v=03a19c7a5"></script>
+  <script src="data/lines-places.js?v=03a19c7a5"></script>
+  <script src="data/lines-sidefix.js?v=03a19c7a5"></script>
+  <script>/[?&](kb|kbtest|areas)=1/.test(location.search)&&document.write('<script src="data/lines-kankarbagh.js?v=03a19c7a5"><\/script><script src="data/areas/kankarbagh.js?v=03a19c7a5"><\/script>');</script>
+  <script src="data/areas/patnacity.js?v=03a19c7a5"></script>
+  <script>/[?&]areas=1/.test(location.search)&&!/[?&]setu=0/.test(location.search)&&document.write('<script src="data/areas/setu.js?v=03a19c7a5"><\/script>');</script>
+  <script>/[?&]areas=1/.test(location.search)&&!(/[?&]nwgap=0/.test(location.search)&&/[?&]swgap=0/.test(location.search))&&document.write('<script src="data/areas/gaps.js?v=03a19c7a5"><\/script>');</script>
+  <script>/[?&](danapur|dntest|areas)=1/.test(location.search)&&document.write('<script src="data/lines-danapur.js?v=03a19c7a5"><\/script><script src="data/areas/danapur.js?v=03a19c7a5"><\/script>');</script>
+  <script src="audio/vo/manifest.js?v=03a19c7a5"></script>
+  <script src="js/util.js?v=03a19c7a5"></script>
+  <script>(function(){var t=window.BB=window.BB||{},c=!1;try{c=matchMedia("(pointer: coarse)").matches}catch{}t.PHONE=c||/[?&]touch=1/.test(location.search),t.PHQ=!/[?&]phonehq=0/.test(location.search)})();</script>
+  <script>(function(){var t=window.BB=window.BB||{};t.locoDec=function(s){return 22+Math.min(8,Math.abs(s)*.45)},t.locoBrake=1.08})();</script>
+  <script>(function(){var m=location.search,n=function(t){return/^(m1[12]|katta)$/.test(t)?!new RegExp("[?&]"+t+"=0(?:&|$)").test(m):new RegExp("[?&]"+t+"=1(?:&|$)").test(m)};["m11","m12","m13","m21","m22","m23","m24","m31","m32","m33","m34","m41","m42"].forEach(function(t){n(t)&&!(t==="m11"&&n("katta"))&&document.write('<script src="data/lines-'+t+'.js?v=03a19c7a5"><\/script>')})})();</script>
+  <script src="js/i18n.js?v=03a19c7a5"></script>
+  <script>/[?&]photo=0/.test(location.search)||(function(){var n=!1,u=function(){return!!(window.BB&&BB.photo&&BB.photo.isOpen())},i=function(){if(BB.photo)return void BB.photo.open();if(!n){n=!0;var e=document.createElement("script"),t=/[?&]v=([^&#]+)/.exec(location.search);e.src="js/photo.js"+(t?"?v="+t[1]:""),e.onload=function(){n=!1,BB.photo.open()},e.onerror=function(){n=!1,e.remove()},document.body.appendChild(e)}};addEventListener("keydown",function(e){if(u()){e.preventDefault(),e.stopImmediatePropagation(),BB.photo.key(e);return}if(!(e.code!=="KeyO"||e.repeat||e.ctrlKey||e.metaKey||e.altKey||!window.BB||!BB.boot||!BB.boot.done)){var t=BB.settings&&BB.settings.keys;for(var r in t)if(t[r]==="KeyO")return;(BB.mode==="play"||BB.mode==="bbpause"&&document.getElementById("bbph-row"))&&(e.preventDefault(),e.stopImmediatePropagation(),i())}},!0);var c=setInterval(function(){var e=document.querySelector("#bbm .card");e&&(clearInterval(c),new MutationObserver(function(){var t=e.querySelector(".hd"),r=e.querySelector(".it");if(!(BB.mode!=="bbpause"||!t||!r||t.textContent!==BB.tr("m.paused")||document.getElementById("bbph-row"))){var o=document.createElement("div"),a=document.createElement("div"),d=document.createElement("small");o.className="it",o.id="bbph-row",a.className="l",a.textContent=BB.tr("ph.menu")+(BB.TOUCH?"":" (O)"),d.textContent=BB.tr("ph.menuSub"),a.appendChild(d),o.appendChild(a),o.addEventListener("click",i),r.after(o)}}).observe(e,{childList:!0}))},300)})();</script>
+  <script src="js/packed.js?v=03a19c7a5"></script>
+  <script src="js/ktx.js?v=03a19c7a5"></script>
+  <script>/[?&]perflog=[12]/.test(location.search)&&document.write('<script src="js/perflog.js?v=03a19c7a5"><\/script>');</script>
+  <script src="js/phonegfx.js?v=03a19c7a5"></script>
+  <script src="js/boot.js?v=03a19c7a5"></script>
+  <script>/[?&]ghatdrop=1/.test(location.search)&&document.write('<script src="js/ghatdrop.js?v=03a19c7a5"><\/script>');</script>
+  <script src="js/world.js?v=03a19c7a5"></script>
+  <script src="js/draw.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/entities.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/missions.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/voice.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]sound3=0/.test(location.search)||document.write('<script src="js/sound3.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/soundscape.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]sound2=0/.test(location.search)||document.write('<script src="audio/vo/levels.js?v=03a19c7a5" type="text/bb-later"><\/script><script src="js/sound2.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]areas=1/.test(location.search)&&!/[?&]rgraph=0/.test(location.search)&&document.write('<script src="js/roads-stream.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]areas=1/.test(location.search)&&!/[?&]swgap=0/.test(location.search)&&!/[?&]anisabad=0/.test(location.search)&&document.write('<script src="data/areas/anisabad.js?v=03a19c7a5"><\/script><script src="js/area-anisabad.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/nav.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/traffic.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/crowd.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/drive.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]heroactions=0/.test(location.search)||document.write('<script src="js/hero-actions.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/player.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/phone.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/police.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>new URLSearchParams(location.search).get("mission")==="agent"&&document.write('<script src="js/missions/secret/agent.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/story.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>(function(){var r=location.search,e=["katta","m11","m12","m13","m21","m22","m23","m24","m31","m32","m33","m34","m41","m42","autos","supari"].filter(function(t){return/^(m1[12]|katta|autos|supari)$/.test(t)?!new RegExp("[?&]"+t+"=0(?:&|$)").test(r):new RegExp("[?&]"+t+"=1(?:&|$)").test(r)});e[0]==="katta"&&(e=e.filter(function(t){return t!=="m11"})),e.length&&document.write('<script src="js/mkit.js?v=03a19c7a5" type="text/bb-later"><\/script>'+e.map(function(t){return'<script src="js/'+t+'.js?v=03a19c7a5" type="text/bb-later"><\/script>'}).join(""))})();</script>
+  <script src="js/jobs.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]side=0/.test(location.search)||document.write('<script src="js/side.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/items.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/weapons3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]loot=0/.test(location.search)||document.write('<script src="js/loot.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/combat.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]npctalk=0/.test(location.search)||document.write('<script src="js/npctalk.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/events.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/places.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/landmarks-extra.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]herolook=0/.test(location.search)||document.write('<script src="js/hero-dress.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>!(/[?&]hero2=0/.test(location.search)&&/[?&]avatar3=0/.test(location.search))&&!(window.BB&&BB.Preset&&BB.Preset.tier==="low")&&document.write('<script src="js/hero2.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]crowdfast=0/.test(location.search)||document.write('<script src="js/people-crowd.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]people2=0/.test(location.search)||document.write('<script src="js/people-fine.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&](peopleshape|people2)=0/.test(location.search)||document.write('<script src="js/people-next.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/people3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]hits2=0/.test(location.search)||document.write('<script src="js/hits2.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>!/[?&]lowshade=0/.test(location.search)&&(!BB.PHONE||/[?&](phoneshade=1|shadefetch=0)/.test(location.search))&&document.write('<script src="js/lowshade.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]life2=0/.test(location.search)||document.write('<script src="js/life2.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]ranks2=0/.test(location.search)||document.write('<script src="js/ranks2.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]farbank=1/.test(location.search)&&document.write('<script src="js/farbank.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]peoplemove=0/.test(location.search)||document.write('<script src="js/peoplemove.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/hero3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]move3=0/.test(location.search)||document.write('<script src="js/move3.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]vault=0/.test(location.search)||document.write('<script src="js/vault.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]movefeel=0/.test(location.search)||((window.BB=window.BB||{}).MF={walk:!/[?&]mfwalk=0/.test(location.search),ride:!/[?&]mfride=0/.test(location.search),guide:!/[?&]mfguide=0/.test(location.search)},document.write('<script src="js/movefeel.js?v=03a19c7a5" type="text/bb-later"><\/script>'));</script>
+  <script src="js/hero-look.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]avatar3=0/.test(location.search)||document.write('<script src="js/avatar3.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]herolight=1/.test(location.search)&&document.write('<script src="js/hero-light.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]heroface2=1/.test(location.search)&&document.write('<script src="js/hero-face.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]herosmooth=1/.test(location.search)&&document.write('<script src="js/hero-smooth.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>(!/[?&]herocustom=0/.test(location.search)||/[?&]hero3=1/.test(location.search))&&document.write('<script src="js/hero-model.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]herocustom=0/.test(location.search)||document.write('<script src="js/hero-custom.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]cloth2=0/.test(location.search)||document.write('<script src="js/hero-cloth2.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]cine=0(?:&|$)/.test(location.search)||document.write('<script src="js/cine.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>!/[?&]cars3=0(?:&|$)/.test(location.search)&&!(window.BB&&BB.MEM&&BB.MEM.lite)&&document.write('<script src="js/cars3.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]bheavy=0/.test(location.search)||document.write('<script src="js/bheavy.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/newcars.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/vehicles3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]bcarts=0/.test(location.search)||document.write('<script src="js/bcarts.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/lm-museum.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/golscene.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/shops3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/street3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/maidan3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/stalls3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/statue3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/maidanground.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/lm-towers.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/lm-named.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&](kb|kbtest|areas)=1/.test(location.search)&&document.write('<script src="js/area-kankarbagh.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/area-patnacity.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]railside=0/.test(location.search)||document.write('<script src="data/railside.js?v=03a19c7a5"><\/script><script src="js/railside.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&](danapur|dntest|areas)=1/.test(location.search)&&document.write('<script src="js/area-danapur.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]station=0/.test(location.search)||document.write('<script src="js/station-load.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]areas=1/.test(location.search)&&document.write('<script src="js/flyover-pages.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>if(window.BB_AIRPORT)for(const r of["airport-load","airport-terminal-load","airport-join","airport-planes-load","airport-field"])document.write('<script src="js/'+r+'.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]areas=1/.test(location.search)&&document.write('<script src="js/hospital-pages.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]areas=1/.test(location.search)&&!/[?&]areasthana=0/.test(location.search)&&document.write('<script src="data/areas/thanas.js?v=03a19c7a5"><\/script><script src="js/thana-pages.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]areas=1/.test(location.search)&&!/[?&]arealabels=0/.test(location.search)&&document.write('<script src="data/areas/labels.js?v=03a19c7a5"><\/script>');</script>
+  <script>/[?&]areas=1/.test(location.search)&&document.write('<script src="js/people-pages.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]areas=1/.test(location.search)&&!/[?&]ppages=0/.test(location.search)&&document.write('<script src="js/places-pages.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/landmarks3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/fob3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/house3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]streetlife=0/.test(location.search)||document.write('<script src="js/streetlife.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/props3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="data/hero/boring-chauraha.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="data/hero/dak-bungalow.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="data/hero/exhibition.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="data/hero/gandhi-maidan.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="data/hero/income-tax.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="data/hero/station.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="data/hero/university.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]fronts2=0/.test(location.search)||document.write('<script src="data/hero/fronts2.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/gfx3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]bounce=1/.test(location.search)&&document.write('<script src="js/bounce.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/trees3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/treereal.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/bldg-detail.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]area2=0/.test(location.search)||document.write('<script src="js/area2.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]roofboards=0/.test(location.search)||document.write('<script src="js/roofboards.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]posters=1(?:&|$)/.test(location.search)&&document.write('<script src="js/posters.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/render3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/raincover.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/sky3d.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/atmos.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]carshine=0/.test(location.search)||document.write('<script src="js/carshine.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]taa=1/.test(location.search)&&document.write('<script src="js/taa.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/post.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]look2=1/.test(location.search)&&document.write('<script src="js/look2.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/cinema.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/interiors.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]interiors2=0/.test(location.search)||document.write('<script src="js/interiors-doors.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&](fixhome=0|home2=1)(&|$)/.test(location.search)||document.write('<script src="js/home-front.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]home2=1/.test(location.search)&&document.write('<script src="js/home.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/glue.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>!/[?&]metroride=0(?:&|$)/.test(location.search)&&window.BB_MAP_STREAMED&&document.write('<script src="js/metro.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/main.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script src="js/memlite.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]hud2=0/.test(location.search)||document.write('<script src="js/hud2.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/touch.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]touch2=1/.test(location.search)&&document.write('<script src="js/touch2.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/radio.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]talkradio=0/.test(location.search)||document.write('<script src="js/talkradio.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/menu.js?v=03a19c7a5" type="text/bb-later"></script>
+  <script>/[?&]fixunstuck=0/.test(location.search)||document.write('<script src="js/unstuck.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]ghatlife=0/.test(location.search)||document.write('<script src="js/ghatlife.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script>/[?&]water=0/.test(location.search)||document.write('<script src="js/water-near.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+  <script src="js/multiplayer.js?v=patnacity-mp-2" type="text/bb-later"></script>
+  <script>/[?&]cruise=0/.test(location.search)||document.write('<script src="js/cruise-near.js?v=03a19c7a5" type="text/bb-later"><\/script>');</script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"9846b4aaf542472bb0fec179fcae5109","r":1,"spa":2}' crossorigin="anonymous"></script>
+</body>
+</html>
